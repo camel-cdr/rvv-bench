@@ -66,6 +66,12 @@ void _start(void) {
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#if defined(__riscv) && defined(__linux__)
+# include <signal.h>
+# include <setjmp.h>
+# include <unistd.h>
+# include <linux/perf_event.h>
+#endif
 
 #define IFHOSTED(...) __VA_ARGS__
 
@@ -172,6 +178,39 @@ nolibc_perf_event_open(void *ptr)
 # include <sys/ioctl.h>
 #endif
 
+#if defined(__riscv) && defined(__linux__) && !defined(READ_MCYCLE) && !defined(USE_PERF_EVENT_SLOW) && (IFHOSTED(1)+0 == 1)
+static int nolibc_cycle_fd = -1;
+static int nolibc_use_perf_read = 0;
+static sigjmp_buf nolibc_sigill_jmp;
+
+static void
+nolibc_sigill_handler(int sig)
+{
+	(void)sig;
+	siglongjmp(nolibc_sigill_jmp, 1);
+}
+
+static int
+nolibc_probe_rdcycle(void)
+{
+	struct sigaction sa = {0}, old = {0};
+	volatile int trapped = 0;
+	ux dummy;
+
+	sa.sa_handler = nolibc_sigill_handler;
+	sigemptyset(&sa.sa_mask);
+	if (sigaction(SIGILL, &sa, &old) != 0)
+		return 0;
+	if (sigsetjmp(nolibc_sigill_jmp, 1) == 0) {
+		__asm__ volatile ("csrr %0, cycle" : "=r"(dummy));
+	} else {
+		trapped = 1;
+	}
+	sigaction(SIGILL, &old, NULL);
+	return !trapped;
+}
+#endif
+
 static int
 nolibc_init(void)
 {
@@ -191,9 +230,35 @@ nolibc_init(void)
 #endif
 	pe.size = sizeof pe;
 	nolibc_perf_event_fd = nolibc_perf_event_open(&pe);
-	if (nolibc_perf_event_fd <= 0) {
-		memwrite("ERROR: perf_event_open failed", 30);
+	if (nolibc_perf_event_fd < 0) {
+		memwrite("ERROR: perf_event_open failed\n", 30);
 		return 1;
+	}
+#endif
+#if defined(__riscv) && defined(__linux__) && !defined(READ_MCYCLE) && !defined(USE_PERF_EVENT_SLOW) && (IFHOSTED(1)+0 == 1)
+	if (!nolibc_probe_rdcycle()) {
+# if defined(USE_PERF_EVENT)
+		nolibc_cycle_fd = (int)nolibc_perf_event_fd;
+# else
+		struct perf_event_attr pe = {0};
+		pe.size = sizeof pe;
+		pe.type = PERF_TYPE_HARDWARE;
+		pe.config = PERF_COUNT_HW_CPU_CYCLES;
+		pe.exclude_kernel = 1;
+		pe.exclude_hv = 1;
+		nolibc_cycle_fd = nolibc_perf_event_open(&pe);
+# endif
+		if (nolibc_cycle_fd < 0) {
+			fprintf(stderr,
+				"ERROR: user-mode rdcycle trapped SIGILL and perf_event_open failed; "
+				"cannot measure CPU cycles (check kernel.perf_user_access and kernel.perf_event_paranoid)\n");
+			return 1;
+		}
+		if (!nolibc_probe_rdcycle()) {
+			nolibc_use_perf_read = 1;
+			fprintf(stderr,
+				"NOTE: user-mode rdcycle disabled; reading CPU cycles via perf_event_open\n");
+		}
 	}
 #endif
 	return 0;
@@ -215,6 +280,14 @@ rv_cycles(void)
 #if defined(READ_MCYCLE)
 	__asm__ volatile ("csrr %0, mcycle" : "=r"(cycle));
 #else
+# if defined(__linux__) && (IFHOSTED(1)+0 == 1)
+	if (nolibc_use_perf_read) {
+		uint64_t val = 0;
+		if (read(nolibc_cycle_fd, &val, sizeof val) == (ssize_t)sizeof val)
+			return (ux)val;
+		return 0;
+	}
+# endif
 	__asm__ volatile ("csrr %0, cycle" : "=r"(cycle));
 #endif
 	return cycle;
