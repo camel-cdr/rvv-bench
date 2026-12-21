@@ -803,7 +803,7 @@ randomize:
 /* u64 f(u64 (*bench)(void), u64 type, u64 vl, u64 seed) */
 .global run_bench
 run_bench:
-	addi sp, sp, -56
+	addi sp, sp, -64
 	sx ra, 8(sp)
 	sx VL, 16(sp)
 	sx s1, 24(sp)
@@ -828,5 +828,5 @@ run_bench:
 	lx s2, 32(sp)
 	lx t7, 40(sp)
 	lx t8, 48(sp)
-	addi sp, sp, 56
+	addi sp, sp, 64
 	ret

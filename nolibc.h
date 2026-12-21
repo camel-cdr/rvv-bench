@@ -145,6 +145,7 @@ void _start(void) {
 
 #endif
 
+#if defined(USE_PERF_EVENT)
 static int
 nolibc_perf_event_open(void *ptr)
 {
@@ -164,6 +165,7 @@ nolibc_perf_event_open(void *ptr)
 	);
 	return ret;
 }
+#endif
 
 #if defined(USE_PERF_EVENT) && (IFHOSTED(1)+0 == 1)
 # include <linux/perf_event.h>

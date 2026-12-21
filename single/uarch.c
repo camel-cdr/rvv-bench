@@ -50,7 +50,7 @@ main(void)
 	measure(measure_overlap_v3,  seed, SCALE, "B) LMUL=8 v0 overlap with LMUL=1 v3:     ");
 	measure(measure_overlap_v7,  seed, SCALE, "C) LMUL=8 v0 overlap with LMUL=1 v7:     ");
 	measure(measure_overlap_v8,  seed, SCALE, "D) LMUL=8 v0 overlap with LMUL=1 v8:     ");
-	measure(measure_overlap_all, seed, SCALE, "E) LMUL=8 v0 overlap with LMUL=1 v0..v8: ");
+	measure(measure_overlap_all, seed, SCALE, "E) LMUL=8 v0 overlap with LMUL=1 v0..v7: ");
 
 	print("\nMeasures overhead of reinterpreting a mask as a vector:\n")(flush,);
 	measure(measure_mask_reinterpret_on,  seed, SCALE, "A) reinterpret:       ");
